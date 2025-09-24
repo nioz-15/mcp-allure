@@ -1,9 +1,47 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "server"
-version = "0.1.0"
-description = "Add your description here"
+name = "mcp-allure"
+version = "1.0.0"
+description = "MCP server that reads Allure reports and returns them in LLM-friendly formats"
 readme = "README.md"
-requires-python = ">=3.11"
-dependencies = [
-    "mcp[cli]>=1.5.0",
+requires-python = ">=3.8"
+license = {text = "MIT"}
+authors = [
+    {name = "MCP-Allure Contributors"}
 ]
+keywords = ["mcp", "allure", "testing", "reports", "llm"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    "mcp>=1.0.0",
+    "beautifulsoup4>=4.9.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/your-username/mcp-allure"
+Repository = "https://github.com/your-username/mcp-allure.git"
+Issues = "https://github.com/your-username/mcp-allure/issues"
+
+[project.scripts]
+mcp-allure-server = "mcp_allure.server:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["mcp_allure*"]
+
+[tool.setuptools.package-data]
+mcp_allure = ["*.py"]

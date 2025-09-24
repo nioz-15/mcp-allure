@@ -1,5 +1,5 @@
 # MCP-Allure
-[![smithery badge](https://smithery.ai/badge/@crisschan/mcp-allure)](https://smithery.ai/server/@crisschan/mcp-allure)
+
 MCP-Allure is a MCP server that reads Allure reports and returns them in LLM-friendly formats.
 
 # Motivation
@@ -29,41 +29,59 @@ By optimizing test reports for LLM consumption, MCP-Allure helps development tea
 - **Accuracy**: Converts test reports with high accuracy.
 
 # Installation
-### Installing via Smithery
 
-To install MCP-Allure for Claude Desktop automatically via [Smithery](https://smithery.ai/server/@crisschan/mcp-allure):
+1. **Clone the repository**:
+   ```bash
+   git clone <repository-url>
+   cd mcp-allure
+   ```
 
-```bash
-npx -y @smithery/cli install @crisschan/mcp-allure --client claude
-```
+2. **Install the package in development mode**:
+   ```bash
+   pip install -e .
+   ```
 
-### Installing Manually
-To install mcp-repo2llm using uv:
-```
-{
-  "mcpServers": {
-    "mcp-allure-server": {
-      "command": "uv",
-      "args": [
-        "run",
-        "--with",
-        "mcp[cli]",
-        "mcp",
-        "run",
-        "/Users/crisschan/workspace/pyspace/mcp-allure/mcp-allure-server.py"
-      ]
-    }
-  }
-}
-```
-# Tool
-##  get_allure_report
+3. **Add to Claude Desktop config** (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows):
+   ```json
+   {
+     "mcpServers": {
+       "mcp-allure-server": {
+         "command": "python3",
+         "args": [
+           "/path/to/your/mcp-allure/mcp-allure-server.py"
+         ],
+         "env": {
+           "PYTHONPATH": "/path/to/your/mcp-allure"
+         }
+       }
+     }
+   }
+   ```
 
-- Reads Allure report and returns JSON data
+   **Note**: Replace `/path/to/your/mcp-allure` with the actual path where you cloned the repository.
+# Tools
+
+## get_allure_json
+
+- Reads Allure report (JSON directory structure or HTML file) and returns JSON data
 - Input:
-  - report_dir: Allure HTML report path
+  - report_path: Path to Allure report directory (with data/suites.json) OR path to HTML Allure report file
+- Supported formats:
+  - **JSON Directory**: Standard Allure report directory with `data/suites.json` and `data/test-cases/` folder
+  - **HTML File**: Single-file HTML Allure reports (e.g., exported from Allure server)
 - Return:
   - String, formatted JSON data, like this:
+
+## save_allure_json
+
+- Parse Allure report and save JSON to file for easy copying
+- Input:
+  - report_path: Path to Allure report directory or HTML file
+  - output_file: Output filename (default: allure_report.json)
+- Return:
+  - Success message with file path
+
+## JSON Output Format
 ```
 {
     "test-suites": [
@@ -83,12 +101,6 @@ To install mcp-repo2llm using uv:
                     "status": "passed",
                     "start": "timestamp",
                     "stop": "timestamp",
-                    "labels": [
-
-                    ],
-                    "parameters": [
-
-                    ],
                     "steps": [
                         {
                             "name": "step name",
@@ -96,9 +108,6 @@ To install mcp-repo2llm using uv:
                             "status": "passed",
                             "start": "timestamp",
                             "stop": "timestamp",
-                            "attachments": [
-
-                            ],
                             "steps": [
 
                             ]
@@ -111,3 +120,21 @@ To install mcp-repo2llm using uv:
 }
 
 ```
+
+## Usage Examples
+
+### JSON Directory Format
+```python
+# For standard Allure report directory structure
+report_path = "/path/to/allure-report"  # Contains data/suites.json
+result = await get_allure_json(report_path)
+```
+
+### HTML File Format
+```python
+# For single HTML Allure report files
+report_path = "/path/to/allure-report.html"
+result = await get_allure_json(report_path)
+```
+
+**Note**: HTML files provide basic metadata extraction. For detailed test information including steps, attachments, and precise timing, use the JSON directory format.
