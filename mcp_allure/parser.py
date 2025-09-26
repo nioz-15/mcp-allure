@@ -159,6 +159,16 @@ class AllureSuiteParser:
             if stop_time:
                 step_info['stop'] = str(stop_time)
 
+            # Include attachments and statusMessage for email-related steps
+            if 'email' in step_name.lower() or 'arrived' in step_name.lower() or 'find wd email' in step_name.lower():
+                attachments = step.get('attachments', [])
+                if attachments:
+                    step_info['attachments'] = attachments
+
+                status_msg = step.get('statusMessage', '')
+                if status_msg:
+                    step_info['statusMessage'] = status_msg
+
             # Recursively parse nested steps (minimal) - also filtering retry steps
             nested_steps = step.get('steps', [])
             if nested_steps:
@@ -658,6 +668,84 @@ class AllureSuiteParser:
                 if 'Subject' not in email_params:
                     email_params['Subject'] = subject_match.group(1)
 
+            # Extract email info from email verification steps
+            if 'emails arrived' in step_name.lower() or 'find wd email' in step_name.lower():
+                status_msg = step.get('statusMessage', '')
+                if status_msg:
+                    # Look for pattern: "subject: ..., recipient: ..."
+                    subject_msg_match = re.search(r'subject:\s*([^,]+)', status_msg)
+                    recipient_msg_match = re.search(r'recipient:\s*([^\s,]+@[^\s,]+)', status_msg)
+
+                    if subject_msg_match and 'Subject' not in email_params:
+                        subject_value = subject_msg_match.group(1).strip()
+                        email_params['Subject'] = subject_value
+
+                    if recipient_msg_match and 'To' not in email_params:
+                        recipient_value = recipient_msg_match.group(1).strip()
+                        email_params['To'] = recipient_value
+
+                # Check attachment names and content for email data
+                attachments = step.get('attachments', [])
+                for att in attachments:
+                    att_name = att.get('name', '')
+                    att_source = att.get('source', '')
+
+                    # Extract recipient from "Email wasn't found inside Inbox=" pattern
+                    if "Email wasn't found inside Inbox=" in att_name:
+                        # Handle both full and truncated attachment names
+                        inbox_match = re.search(r"Inbox='([^']+)", att_name)  # Removed closing quote requirement
+                        if inbox_match and 'To' not in email_params:
+                            email_params['To'] = inbox_match.group(1)
+
+                    # Extract subject from "Emails found in Mailbox" pattern
+                    elif "Emails found in Mailbox" in att_name:
+                        # Pattern: "Emails found in Mailbox AUTO_clean_mt-qa-1_7_250825_13_30_41_332016"
+                        mailbox_match = re.search(r"Emails found in Mailbox (AUTO_[^\s,]+)", att_name)
+                        if mailbox_match and 'Subject' not in email_params:
+                            email_params['Subject'] = mailbox_match.group(1)
+
+                    # Extract from WD email search logs in attachment content or names
+                    # Pattern: "search automation-inline1@... for email AUTO_clean_... for 300 seconds"
+                    search_pattern = r'search ([^\s]+@[^\s]+) for email (AUTO_[^\s]+) for \d+ seconds'
+
+                    # Check attachment name first
+                    search_match = re.search(search_pattern, att_name)
+                    if not search_match and att_source:
+                        # Try to decode attachment source and search there
+                        try:
+                            import base64
+                            decoded_source = base64.b64decode(att_source + '==').decode('utf-8', errors='ignore')
+                            search_match = re.search(search_pattern, decoded_source)
+                        except:
+                            # If decoding fails, search in raw source
+                            search_match = re.search(search_pattern, att_source)
+
+                    if search_match:
+                        if 'To' not in email_params:
+                            email_params['To'] = search_match.group(1)
+                        if 'Subject' not in email_params:
+                            email_params['Subject'] = search_match.group(2)
+
+                    # Pattern: "Email with subject : AUTO_... found in recipient ... inbox"
+                    found_pattern = r'Email with subject : (AUTO_[^\s]+) found in recipient ([^\s]+@[^\s]+) inbox'
+
+                    # Check attachment name first
+                    found_match = re.search(found_pattern, att_name)
+                    if not found_match and att_source:
+                        # Try to decode attachment source and search there
+                        try:
+                            decoded_source = base64.b64decode(att_source + '==').decode('utf-8', errors='ignore')
+                            found_match = re.search(found_pattern, decoded_source)
+                        except:
+                            # If decoding fails, search in raw source
+                            found_match = re.search(found_pattern, att_source)
+
+                    if found_match:
+                        if 'Subject' not in email_params:
+                            email_params['Subject'] = found_match.group(1)
+                        if 'To' not in email_params:
+                            email_params['To'] = found_match.group(2)
+
             # Look for AUTO_ subject patterns (more flexible - handle both dummy and direct patterns)
             auto_subject_patterns = [
                 r'AUTO_\w+_dummy_[^\\s,\'"<>]*_\d{6}_\d{2}_\d{2}_\d{2}_\d{6}',  # Full dummy pattern
@@ -758,16 +846,30 @@ class AllureSuiteParser:
                           for bad_word in ['example.com', 'test.com', 'localhost']):
                     email_params['RecipientEmail'] = email_address
 
-            # Check step parameters if available
-            step_params = step.get('parameters', [])
-            for param in step_params:
-                param_name = param.get('name', '').lower()
-                param_value = param.get('value', '')
+            # Check step parameters if available (including nested step parameters)
+            def check_step_params_recursively(current_step, depth=0):
+                """Check parameters in current step and all nested steps"""
+                # Check current step parameters
+                step_params = current_step.get('parameters', [])
+                for param in step_params:
+                    param_name = param.get('name', '').lower()
+                    param_value = param.get('value', '')
 
-                if any(keyword in param_name for keyword in ['recipient', 'to', 'email', 'mailbox']):
-                    email_match = re.search(r'([^\s@]+@[^\s,\'"<>]+)', param_value)
-                    if email_match and 'RecipientEmail' not in email_params:
-                        email_params['RecipientEmail'] = email_match.group(1)
+                    # Extract email from parameter value for various parameter names
+                    if any(keyword in param_name for keyword in ['recipient', 'to', 'email', 'mailbox', 'user']):
+                        email_match = re.search(r'([^\s@\'\"]+@[^\s,\'"<>]+)', param_value)
+                        if email_match and 'To' not in email_params:
+                            email_address = email_match.group(1).strip('\'"')
+                            email_params['To'] = email_address
+
+                # Recursively check nested steps (up to depth 3 to avoid infinite recursion)
+                if depth < 3:
+                    nested_steps = current_step.get('steps', [])
+                    for nested_step in nested_steps:
+                        check_step_params_recursively(nested_step, depth + 1)
+
+            # Apply recursive parameter checking to current step
+            check_step_params_recursively(step)
 
             # Recursively check nested steps
             nested_steps = step.get('steps', [])
